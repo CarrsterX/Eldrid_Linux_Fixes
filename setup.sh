@@ -15,10 +15,14 @@ if [ "$EUID" -ne 0 ]; then
     exec sudo bash "$0" "$@"
 fi
 
+. "$DIR/scripts/lib/common.sh"
+
 show_banner() {
     clear 2>/dev/null || true
     echo "=================================================================="
     echo "       HP CHROMEBOOK x360 14c (ELDRID) - LINUX HARDWARE SUITE     "
+    echo "  Detected: distro=$DISTRO_FAMILY ($DISTRO_ID) | desktop=$DE | login=$DM"
+    [ "$DISTRO_FAMILY" = unknown ] && echo "  [!] Unsupported distro: some modules may need manual steps"
     echo "=================================================================="
     echo "  1) Install ALL Fixes (Touchscreen, Keyboard, Tablet, Battery, Fingerprint)"
     echo "  2) Install Specific Module..."
@@ -56,17 +60,19 @@ menu_install_module() {
     echo "  1) Touchscreen Digitizer (Goodix I2C)"
     echo "  2) Keyboard Remapping & Fn-Lock (Keyd)"
     echo "  3) 2-in-1 Tablet Mode Daemon (Hinge, Touchpad & Key Management)"
-    echo "  4) Battery Life & Native S0ix Sleep (TuneD + EPP + ASPM)"
-    echo "  5) Fingerprint Sensor & GDM Dual Auth (FpInfo V2 + Zero-Lag)"
-    echo "  6) Return to Main Menu"
-    read -p "Select option [1-6]: " m_opt
+    echo "  4) Battery Life & Native S0ix Sleep (TuneD/PPD + EPP + ASPM + charge limit)"
+    echo "  5) Fingerprint Sensor & Login/Lock Screen Auth (GDM/SDDM/LightDM)"
+    echo "  6) Persistent Battery Charge Limit only (eldrid-charge-limit)"
+    echo "  7) Return to Main Menu"
+    read -p "Select option [1-7]: " m_opt
     case "$m_opt" in
         1) bash "$INSTALL_DIR/install_touchscreen.sh" ;;
         2) bash "$INSTALL_DIR/install_keyboard.sh" ;;
         3) bash "$INSTALL_DIR/install_tablet.sh" ;;
         4) bash "$INSTALL_DIR/optimize_battery.sh" ;;
         5) bash "$INSTALL_DIR/install_fingerprint.sh" ;;
-        6) return ;;
+        6) bash "$INSTALL_DIR/install_charge_limit.sh" ;;
+        7) return ;;
         *) echo "Invalid option." ;;
     esac
 }
@@ -135,6 +141,10 @@ case "$1" in
         ;;
     --battery)
         bash "$INSTALL_DIR/optimize_battery.sh"
+        exit 0
+        ;;
+    --charge-limit)
+        bash "$INSTALL_DIR/install_charge_limit.sh"
         exit 0
         ;;
     --fingerprint)
