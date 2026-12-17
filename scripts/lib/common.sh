@@ -34,8 +34,23 @@ detect_dm
 
 # ---- Desktop environment of the invoking session (gnome | kde | cinnamon | xfce | other)
 detect_de() {
-    local d
+    local d s
     d=$(echo "${XDG_CURRENT_DESKTOP:-}" | tr 'A-Z' 'a-z')
+    # sudo strips XDG_CURRENT_DESKTOP: ask logind for the active graphical session
+    if [ -z "$d" ] && command -v loginctl >/dev/null 2>&1; then
+        for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
+            d=$(loginctl show-session "$s" -p Desktop --value 2>/dev/null | tr 'A-Z' 'a-z')
+            [ -n "$d" ] && break
+        done
+    fi
+    # Last resort: look at running desktop processes
+    if [ -z "$d" ]; then
+        if pgrep -x plasmashell >/dev/null 2>&1; then d=kde
+        elif pgrep -x cinnamon >/dev/null 2>&1; then d=cinnamon
+        elif pgrep -x gnome-shell >/dev/null 2>&1; then d=gnome
+        elif pgrep -x xfce4-session >/dev/null 2>&1; then d=xfce
+        fi
+    fi
     case "$d" in
         *gnome*) DE=gnome ;;
         *kde*|*plasma*) DE=kde ;;
