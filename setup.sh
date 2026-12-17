@@ -48,8 +48,13 @@ install_all() {
     echo ">>> [4/5] APPLYING BATTERY & S0ix OPTIMIZATIONS..."
     bash "$INSTALL_DIR/optimize_battery.sh"
     echo ""
-    echo ">>> [5/5] CONFIGURING FINGERPRINT & GDM DUAL AUTH..."
+    echo ">>> [5/5] CONFIGURING FINGERPRINT & LOGIN AUTH..."
     bash "$INSTALL_DIR/install_fingerprint.sh"
+    echo ""
+    if [ -t 0 ]; then
+        read -p "Optional: install persistent battery charge limit service? [y/N]: " cl_ans
+        case "$cl_ans" in [yYsS]*) bash "$INSTALL_DIR/install_charge_limit.sh" ;; esac
+    fi
     echo ""
     echo "[+] All hardware fixes deployed successfully!"
 }

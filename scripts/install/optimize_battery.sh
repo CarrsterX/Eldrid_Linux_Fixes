@@ -206,9 +206,7 @@ udevadm control --reload-rules 2>/dev/null || true
 sleep 1
 
 echo ""
-# Persistent charge limit (replaces any hardcoded 80% from legacy scripts)
-bash "$(dirname "$(readlink -f "$0")")/install_charge_limit.sh" || echo "[!] Charge limit service install failed"
-
+echo ""
 echo "=================================================================="
 echo " CONFIGURATION COMPLETE"
 echo "=================================================================="
@@ -224,7 +222,7 @@ echo "  USB autosuspend: 2s (udev)"
 echo "  PCIe ASPM: powersupersave (GRUB)"
 echo "  Sleep Mode: s2idle S0ix (GRUB & live)"
 echo ""
-echo "BATTERY CHARGE LIMIT (persistent, applied at boot):"
+echo "BATTERY CHARGE LIMIT (optional module, install via: ./setup.sh --charge-limit):"
 echo "  Set limit: echo 80 | sudo tee /etc/eldrid/charge_limit && sudo systemctl restart eldrid-charge-limit"
 echo "  Without that file, the GNOME/UPower toggle is followed (default 100%)."
 echo "=================================================================="
