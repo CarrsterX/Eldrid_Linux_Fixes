@@ -13,7 +13,27 @@ if [ "$EUID" -ne 0 ]; then
 fi
 
 TARGET_USER="${SUDO_USER:-$(loginctl list-sessions --no-legend 2>/dev/null | awk '$5 ~ /seat0/ {print $3}' | grep -vE 'gdm|root' | head -1)}"
-TARGET_USER="${TARGET_USER:-carrster}"
+TARGET_USER="${TARGET_USER:-$(getent passwd 1000 | cut -d: -f1)}"
+
+. "$DIR/../lib/common.sh"
+
+FP_MOD="librust_fp_pam_module.so"
+
+# Insert the fingerprint module as the first auth rule of a PAM service (safe: 'sufficient' falls through to password)
+add_fp_to_pam() {
+    local f="/etc/pam.d/$1"
+    [ -f "$f" ] || return 0
+    grep -q "$FP_MOD" "$f" && return 0
+    backup_once "$f"
+    local first
+    first=$(grep -n '^auth' "$f" | head -1 | cut -d: -f1)
+    if [ -n "$first" ]; then
+        sed -i "${first}i auth        sufficient    $FP_MOD" "$f"
+    else
+        echo "auth        sufficient    $FP_MOD" >> "$f"
+    fi
+    echo "      -> $f patched"
+}
 
 echo "=================================================================="
 echo " CONFIGURING DUAL AUTHENTICATION (PASSWORD OR FINGERPRINT)        "
@@ -50,7 +70,43 @@ systemctl mask fprintd.service 2>/dev/null || true
 systemctl stop fprintd.service 2>/dev/null || true
 
 # 4. Configure PAM for parallel password and fingerprint auth
-echo "[4/7] Configuring GDM PAM profiles..."
+echo "[4/7] Configuring PAM for $DM / $DE (distro: $DISTRO_FAMILY)..."
+if [ "$DM" = gdm ] && [ "$DISTRO_FAMILY" != fedora ]; then
+    backup_once /etc/pam.d/gdm-fingerprint
+    if [ "$DISTRO_FAMILY" = arch ]; then
+        cat << PAM_FP > /etc/pam.d/gdm-fingerprint
+#%PAM-1.0
+auth        required      pam_shells.so
+auth        requisite     pam_nologin.so
+auth        sufficient    $FP_MOD
+auth        required      pam_deny.so
+account     include       system-local-login
+password    required      pam_deny.so
+session     include       system-local-login
+PAM_FP
+    else
+        cat << PAM_FP > /etc/pam.d/gdm-fingerprint
+#%PAM-1.0
+auth    requisite       pam_nologin.so
+auth    sufficient      $FP_MOD
+auth    required        pam_deny.so
+@include common-account
+password required       pam_deny.so
+session required        pam_loginuid.so
+@include common-session
+PAM_FP
+    fi
+    chmod 644 /etc/pam.d/gdm-fingerprint
+elif [ "$DM" != gdm ]; then
+    echo "      Non-GDM login manager: patching lock screen / greeter PAM services (best effort)"
+    for svc in sddm lightdm kde kde-fingerprint cinnamon-screensaver xscreensaver xfce4-screensaver lightdm-greeter; do
+        add_fp_to_pam "$svc"
+    done
+fi
+
+if [ "$DM" = gdm ] && [ "$DISTRO_FAMILY" = fedora ]; then
+backup_once /etc/pam.d/gdm-password
+backup_once /etc/pam.d/gdm-fingerprint
 cat << 'PAM_PASS' > /etc/pam.d/gdm-password
 auth        [success=done ignore=ignore default=bad] pam_selinux_permit.so
 auth        substack      gdm-password-auth-substack
@@ -100,8 +156,10 @@ session     include       password-auth
 session     include       postlogin
 PAM_FP
 chmod 644 /etc/pam.d/gdm-fingerprint
+fi # fedora gdm
 
-# 5. Zero-Lag instant unlock (drop 2000ms delay to 100ms)
+# 5. Zero-Lag instant unlock (GDM only)
+if [ "$DM" = gdm ]; then
 echo "[5/7] Configuring zero-lag GDM unlock (GDM_MESSAGE_TIME_MULTIPLIER=0.05)..."
 if ! grep -q "GDM_MESSAGE_TIME_MULTIPLIER" /etc/environment 2>/dev/null; then
     echo "GDM_MESSAGE_TIME_MULTIPLIER=0.05" >> /etc/environment
@@ -126,6 +184,8 @@ if [ -f /etc/security/pam_env.conf ]; then
         echo "GDM_MESSAGE_TIME_MULTIPLIER DEFAULT=0.05 OVERRIDE=0.05" >> /etc/security/pam_env.conf
     fi
 fi
+
+fi # gdm zero-lag
 
 # Enable user linger and clean session stop
 loginctl enable-linger "$TARGET_USER" 2>/dev/null || true

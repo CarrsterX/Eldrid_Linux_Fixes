@@ -15,15 +15,30 @@ if [ "$EUID" -ne 0 ]; then
     exec sudo bash "$0" "$@"
 fi
 
+. "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
+
+# Lock-screen shortcut per desktop: Super+L (GNOME, KDE, Cinnamon) or Ctrl+Alt+L (XFCE/others)
+case "$DE" in
+    gnome|kde|cinnamon) LOCK_COMBO="M-l" ;;
+    *)                  LOCK_COMBO="C-A-l" ;;
+esac
+
 echo "=================================================================="
 echo " CHROMEBOOK ELDRID KEYBOARD REMAPPING CONFIGURATOR (KEYD) "
+echo " Distro: $DISTRO_FAMILY | Desktop: $DE (lock: $LOCK_COMBO)"
 echo "=================================================================="
 
-# 1. Verify build dependencies
-echo "[*] Checking build dependencies (gcc, make, kernel-headers)..."
-if ! command -v gcc &>/dev/null || ! command -v make &>/dev/null; then
+# 1. Prefer the distro package for keyd (Debian/Ubuntu/Mint, Arch/CachyOS); build from source otherwise
+if ! command -v keyd &>/dev/null; then
+    case "$DISTRO_FAMILY" in
+        debian|arch) echo "[*] Trying distro package for keyd..."; pkg_try keyd keyd keyd || true ;;
+    esac
+fi
+
+# Verify build dependencies only if we still need to compile
+if ! command -v keyd &>/dev/null && { ! command -v gcc &>/dev/null || ! command -v make &>/dev/null || ! command -v git &>/dev/null; }; then
     echo "[*] Installing required compiler toolchain packages..."
-    dnf install -y gcc make kernel-headers git
+    pkg_install "gcc make kernel-headers git" "gcc make linux-libc-dev git" "gcc make linux-api-headers git"
 fi
 
 # 2. Compile and install keyd if not present
@@ -162,6 +177,7 @@ esc = toggle(function_keys)
 CONF
 
 chmod 644 /etc/keyd/cros.conf
+sed -i "s/M-l/$LOCK_COMBO/g" /etc/keyd/cros.conf
 
 # 4. Enable and restart keyd service
 echo "[*] Enabling and starting keyd service..."
@@ -177,7 +193,7 @@ echo "Service Status:"
 systemctl status keyd.service --no-pager || true
 echo ""
 echo "APPLIED FEATURES:"
-echo "  1. Lock Button: Mapped to Super+L (M-l) to lock GNOME Shell session."
+echo "  1. Lock Button: Mapped to the desktop lock shortcut ($LOCK_COMBO)."
 echo "  2. Alt + F6 / F7 (Brightness): Controls keyboard backlight brightness."
 echo "  3. LeftShift + Meta + Esc: Toggles between Media Keys and standard F1-F10."
 echo "=================================================================="

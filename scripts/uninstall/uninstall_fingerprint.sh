@@ -20,6 +20,17 @@ systemctl unmask fprintd.service 2>/dev/null || true
 echo "[*] Removing sleep hook for fingerprint..."
 rm -f /lib/systemd/system-sleep/fingerprint-resume.sh
 
+echo "[*] Restoring PAM files from backups..."
+. "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
+for svc in gdm-password gdm-fingerprint sddm lightdm kde kde-fingerprint cinnamon-screensaver xscreensaver xfce4-screensaver lightdm-greeter; do
+    f="/etc/pam.d/$svc"
+    if [ -f "$f.eldrid.bak" ]; then
+        restore_backup "$f"
+    elif [ -f "$f" ] && grep -q librust_fp_pam_module.so "$f" && [ "$svc" != gdm-fingerprint ]; then
+        sed -i '/librust_fp_pam_module.so/d' "$f"
+    fi
+done
+
 systemctl daemon-reload
 
 echo "[+] Fingerprint bridge and custom sleep hooks removed."

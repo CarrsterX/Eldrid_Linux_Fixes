@@ -11,13 +11,23 @@ if [ "$EUID" -ne 0 ]; then
     exec sudo bash "$0" "$@"
 fi
 
+. "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
+
 echo "=================================================================="
 echo " BATTERY OPTIMIZATION SUITE - HP CHROMEBOOK x360 14c (ELDRID) "
+echo " Distro: $DISTRO_FAMILY ($DISTRO_ID) | Desktop: $DE | DM: $DM"
 echo "=================================================================="
 echo ""
 
+# TuneD profiles are used on Fedora/RHEL. Debian/Ubuntu/Mint/Arch use power-profiles-daemon instead.
+HAS_TUNED=0
+command -v tuned-adm >/dev/null 2>&1 && systemctl cat tuned.service >/dev/null 2>&1 && HAS_TUNED=1
+if [ "$HAS_TUNED" = 0 ]; then
+    echo "[i] TuneD not present: skipping TuneD profiles (power-profiles-daemon handles profiles on this system)."
+fi
+
 # Verify tuned-ppd service health before applying overrides
-if ! systemctl is-active --quiet tuned-ppd.service; then
+if [ "$HAS_TUNED" = 1 ] && ! systemctl is-active --quiet tuned-ppd.service; then
     echo "[*] tuned-ppd service inactive. Restoring default profile configuration..."
     if grep -q "eldrid" /etc/tuned/ppd.conf 2>/dev/null; then
         cat > /etc/tuned/ppd.conf << 'PPD'
@@ -42,8 +52,9 @@ PPD
 fi
 
 # Step 1: Deploy optimized TuneD profiles to /etc/tuned/profiles/
+if [ "$HAS_TUNED" = 1 ]; then
 echo "[1/3] Deploying optimized TuneD profiles to /etc/tuned/profiles/..."
-echo "      (Preserves GNOME standard profile names: balanced, powersave, etc.)"
+echo "      (Preserves standard profile names: balanced, powersave, etc.)"
 echo ""
 
 # --- balanced-battery: GNOME Balanced profile when running on battery ---
@@ -106,6 +117,7 @@ vm.dirty_writeback_centisecs=6000
 kernel.nmi_watchdog=0
 TUNED
 echo "      -> powersave profile deployed"
+fi # HAS_TUNED
 
 # Step 2: Global kernel and udev power optimizations
 echo ""
@@ -141,9 +153,14 @@ sysctl --system >/dev/null 2>&1 || sysctl -p /etc/sysctl.d/99-zswap-performance.
 [ -w /sys/module/zswap/parameters/max_pool_percent ] && echo 40 > /sys/module/zswap/parameters/max_pool_percent 2>/dev/null || true
 echo "      -> zswap & virtual memory tuned: /etc/sysctl.d/99-zswap-performance.conf"
 
-# GRUB kernel parameters: PCIe ASPM, NMI watchdog, S0ix s2idle, zswap pool 40%
+# Kernel parameters: PCIe ASPM, NMI watchdog, S0ix s2idle, zswap pool 40%
 GRUB_CONF=/etc/default/grub
 PARAMS_ADD=""
+if ! uses_grub; then
+    echo "      [!] GRUB not detected (systemd-boot / Limine / rEFInd?). Add these kernel params manually:"
+    echo "          pcie_aspm.policy=powersupersave nmi_watchdog=0 mem_sleep_default=s2idle"
+    GRUB_CONF=/dev/null
+fi
 grep -q "pcie_aspm.policy=powersupersave" "$GRUB_CONF" 2>/dev/null || PARAMS_ADD="$PARAMS_ADD pcie_aspm.policy=powersupersave"
 grep -q "nmi_watchdog=0" "$GRUB_CONF" 2>/dev/null              || PARAMS_ADD="$PARAMS_ADD nmi_watchdog=0"
 
@@ -160,13 +177,16 @@ if grep -q "zswap.max_pool_percent=" "$GRUB_CONF" 2>/dev/null; then
     sed -i 's/zswap\.max_pool_percent=[0-9]\+/zswap.max_pool_percent=40/g' "$GRUB_CONF"
 fi
 
-if [ -n "$PARAMS_ADD" ] && [ -f "$GRUB_CONF" ]; then
+if [ -n "$PARAMS_ADD" ] && [ -f "$GRUB_CONF" ] && [ "$GRUB_CONF" != /dev/null ]; then
     TRIM=$(echo "$PARAMS_ADD" | xargs)
     sed -i "s|GRUB_CMDLINE_LINUX=\"\(.*\)\"|GRUB_CMDLINE_LINUX=\"\1 $TRIM\"|" "$GRUB_CONF"
-    grub2-mkconfig -o /boot/efi/EFI/fedora/grub.cfg 2>/dev/null || \
-    grub2-mkconfig -o /boot/grub2/grub.cfg 2>/dev/null && \
-    echo "      -> GRUB updated with:$PARAMS_ADD (effective on next boot)" || \
-    echo "      [!] GRUB: run 'grub2-mkconfig' manually"
+    if update_grub >/dev/null 2>&1; then
+        echo "      -> GRUB updated with:$PARAMS_ADD (effective on next boot)"
+    else
+        echo "      [!] GRUB: regenerate config manually (update-grub / grub-mkconfig / grub2-mkconfig)"
+    fi
+elif [ "$GRUB_CONF" = /dev/null ]; then
+    :
 else
     echo "      -> GRUB: parameters already present"
 fi
@@ -182,7 +202,7 @@ echo ""
 echo "[3/3] Reloading TuneD daemon..."
 
 udevadm control --reload-rules 2>/dev/null || true
-systemctl reload tuned.service 2>/dev/null || systemctl restart tuned.service 2>/dev/null || true
+[ "$HAS_TUNED" = 1 ] && { systemctl reload tuned.service 2>/dev/null || systemctl restart tuned.service 2>/dev/null || true; }
 sleep 1
 
 echo ""
@@ -194,8 +214,10 @@ echo " CONFIGURATION COMPLETE"
 echo "=================================================================="
 echo ""
 echo "ACTIVE STATUS:"
-tuned-adm active 2>/dev/null || true
-systemctl is-active --quiet tuned-ppd.service && echo "tuned-ppd: ACTIVE (GNOME integration functional)" || echo "tuned-ppd: INACTIVE"
+if [ "$HAS_TUNED" = 1 ]; then
+    tuned-adm active 2>/dev/null || true
+    systemctl is-active --quiet tuned-ppd.service && echo "tuned-ppd: ACTIVE (desktop integration functional)" || echo "tuned-ppd: INACTIVE"
+fi
 echo ""
 echo "GLOBAL PM SETTINGS:"
 echo "  USB autosuspend: 2s (udev)"

@@ -141,7 +141,7 @@ check_dependencies() {
 
     if [ ${#missing[@]} -gt 0 ]; then
         log_err "Missing required system utilities: ${missing[*]}"
-        echo -e "Install them with: ${BOLD}sudo dnf install -y ${missing[*]}${NC}"
+        echo -e "Install them with your package manager (Fedora: vboot-utils; Debian/Ubuntu/Mint: cgpt vboot-kernel-utils; Arch/CachyOS: vboot-utils from AUR) plus: curl unzip parted util-linux"
         return 1
     fi
     return 0
