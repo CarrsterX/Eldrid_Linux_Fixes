@@ -72,10 +72,11 @@ fi
 # 7. ChromeOS EC charge end threshold
 if [ -f "/sys/class/power_supply/BAT0/charge_control_end_threshold" ]; then
     THRESHOLD=$(cat /sys/class/power_supply/BAT0/charge_control_end_threshold 2>/dev/null)
-    if [ "$THRESHOLD" -eq 80 ]; then
-        ok "CrOS EC battery charge limit set to 80% (Hardware AC bypass enabled)"
+    ok "Battery charge limit: ${THRESHOLD}%"
+    if systemctl is-enabled --quiet eldrid-charge-limit.service 2>/dev/null; then
+        ok "Persistent charge limit service enabled (eldrid-charge-limit)"
     else
-        warn "Battery charge limit is $THRESHOLD% (Default is 100%, recommended 80% for longevity)"
+        warn "eldrid-charge-limit service not installed: limit may reset at boot"
     fi
 else
     warn "charge_control_end_threshold interface not exposed by battery driver"

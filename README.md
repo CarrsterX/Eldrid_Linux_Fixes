@@ -251,10 +251,11 @@ sudo ./scripts/install/optimize_battery.sh
 > [!IMPORTANT]
 > **Why S0ix (`s2idle`) instead of S3 (`deep`):** Google Volteer Chromebooks lack hardware ACPI S3 power sequencers. Forcing `mem_sleep_default=deep` leaves secondary power rails energized, causing continuous battery discharge of **~1.9W (~165 mAh/h or ~4.2%/h)**. Enforcing native `s2idle` allows the Intel Tiger Lake SoC and ChromeOS EC to assert `SLP_S0#`, entering genuine low-power idle states that reduce suspend draw to **~0.4W (~33-40 mAh/h or ~0.8%/h)** with rapid resume (~0.4s).
 
-#### Step 4.3: Battery Longevity (80% Charge Limit)
-Limit maximum charge capacity to 80% to prevent continuous high-voltage chemical stress on the lithium cells:
+#### Step 4.3: Persistent Charge Limit
+The EC resets the charge threshold at every boot, so `optimize_battery.sh` installs `eldrid-charge-limit.service` (via `install_charge_limit.sh`) to reapply it. Default follows the GNOME/UPower toggle (100% if off). To force a value (e.g. 80% for longevity):
 ```bash
-echo 80 | sudo tee /sys/class/power_supply/BAT0/charge_control_end_threshold
+echo 80 | sudo tee /etc/eldrid/charge_limit
+sudo systemctl restart eldrid-charge-limit
 ```
 
 #### Step 4.4: Run Diagnostic Checker & Verify Status
