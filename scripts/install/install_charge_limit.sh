@@ -33,7 +33,7 @@ chmod 755 /usr/local/sbin/eldrid-charge-limit
 cat > /etc/systemd/system/eldrid-charge-limit.service <<'EOF'
 [Unit]
 Description=Apply Eldrid battery charge limit
-After=upower.service systemd-modules-load.service cros-power-profile.service
+After=upower.service systemd-modules-load.service
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/eldrid-charge-limit

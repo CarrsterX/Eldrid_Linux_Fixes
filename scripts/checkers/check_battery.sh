@@ -62,8 +62,10 @@ fi
 # 6. PCIe ASPM Policy
 if [ -f "/sys/module/pcie_aspm/parameters/policy" ]; then
     ASPM_VAL=$(cat /sys/module/pcie_aspm/parameters/policy 2>/dev/null)
-    if echo "$ASPM_VAL" | grep -q "\[powersupersave\]"; then
-        ok "PCIe ASPM policy: $ASPM_VAL (Maximum PCIe bus power savings)"
+    if echo "$ASPM_VAL" | grep -q "\[powersave\]"; then
+        ok "PCIe ASPM policy: $ASPM_VAL (Stable power savings for Eldrid)"
+    elif echo "$ASPM_VAL" | grep -q "\[powersupersave\]"; then
+        warn "PCIe ASPM policy: $ASPM_VAL (can cause Tiger Lake s2idle freezes; re-run optimize_battery.sh)"
     else
         warn "PCIe ASPM policy: $ASPM_VAL"
     fi

@@ -79,7 +79,6 @@ timeout=10
 [sysctl]
 # Reduce dirty page writeback wakeups on battery
 vm.dirty_writeback_centisecs=6000
-kernel.nmi_watchdog=0
 TUNED
 echo "      -> balanced-battery profile deployed"
 
@@ -114,7 +113,6 @@ alpm=min_power
 
 [sysctl]
 vm.dirty_writeback_centisecs=6000
-kernel.nmi_watchdog=0
 TUNED
 echo "      -> powersave profile deployed"
 fi # HAS_TUNED
@@ -123,13 +121,19 @@ fi # HAS_TUNED
 echo ""
 echo "[2/3] Configuring udev autosuspend rules and GRUB parameters..."
 
-# Deploy udev autosuspend rule for USB and PCI devices
+# Deploy udev autosuspend rule for USB and safe PCI devices
+# Excludes display controllers (0x03*, e.g. Intel i915) and NVMe controllers (0x0108*)
+# to prevent Tiger Lake cold-boot / s2idle lid-resume freezes and display corruption.
 mkdir -p /etc/udev/rules.d
 cat > /etc/udev/rules.d/90-eldrid-battery-powersave.rules << 'UDEV'
-# Global USB and PCIe autosuspend rules
+# USB autosuspend (2s idle)
 ACTION=="add", SUBSYSTEM=="usb", TEST=="power/control", ATTR{power/control}="auto"
 ACTION=="add", SUBSYSTEM=="usb", TEST=="power/autosuspend_delay_ms", ATTR{power/autosuspend_delay_ms}="2000"
-ACTION=="add", SUBSYSTEM=="pci", TEST=="power/control", ATTR{power/control}="auto"
+
+# PCIe runtime PM: skip display (i915) and NVMe controllers for s2idle stability
+ACTION=="add", SUBSYSTEM=="pci", ATTR{class}!="0x03*", ATTR{class}!="0x0108*", TEST=="power/control", ATTR{power/control}="auto"
+ACTION=="add", SUBSYSTEM=="pci", ATTR{class}=="0x03*", TEST=="power/control", ATTR{power/control}="on"
+ACTION=="add", SUBSYSTEM=="pci", ATTR{class}=="0x0108*", TEST=="power/control", ATTR{power/control}="on"
 UDEV
 echo "      -> udev rule written: /etc/udev/rules.d/90-eldrid-battery-powersave.rules"
 
@@ -139,6 +143,16 @@ for U in /sys/bus/usb/devices/*/power/control; do
     [ -f "$U" ] && echo "auto" > "$U" 2>/dev/null && USB_COUNT=$((USB_COUNT+1)) || true
 done
 echo "      -> USB autosuspend enabled on $USB_COUNT devices"
+
+# Ensure display (i915) and NVMe PCI devices stay out of runtime D3/auto immediately
+for D in /sys/bus/pci/devices/*; do
+    [ -r "$D/class" ] && [ -w "$D/power/control" ] || continue
+    CLS=$(cat "$D/class" 2>/dev/null)
+    case "$CLS" in
+        0x03*|0x0108*) echo "on" > "$D/power/control" 2>/dev/null || true ;;
+    esac
+done
+echo "      -> PCI runtime PM set to 'on' for display (i915) and NVMe devices"
 
 # Deploy zswap & virtual memory performance tuning (fast resume on 8GB RAM)
 mkdir -p /etc/sysctl.d
@@ -153,35 +167,54 @@ sysctl --system >/dev/null 2>&1 || sysctl -p /etc/sysctl.d/99-zswap-performance.
 [ -w /sys/module/zswap/parameters/max_pool_percent ] && echo 40 > /sys/module/zswap/parameters/max_pool_percent 2>/dev/null || true
 echo "      -> zswap & virtual memory tuned: /etc/sysctl.d/99-zswap-performance.conf"
 
-# Kernel parameters: PCIe ASPM, NMI watchdog, S0ix s2idle, zswap pool 40%
+# Kernel parameters: PCIe ASPM (powersave for Tiger Lake stability), S0ix s2idle, zswap pool 40%
+# Note: nmi_watchdog=0 is removed/not set so hard lockups remain diagnosable.
 GRUB_CONF=/etc/default/grub
 PARAMS_ADD=""
+GRUB_CHANGED=0
 if ! uses_grub; then
     echo "      [!] GRUB not detected (systemd-boot / Limine / rEFInd?). Add these kernel params manually:"
-    echo "          pcie_aspm.policy=powersupersave nmi_watchdog=0 mem_sleep_default=s2idle"
+    echo "          pcie_aspm.policy=powersave mem_sleep_default=s2idle"
     GRUB_CONF=/dev/null
 fi
-grep -q "pcie_aspm.policy=powersupersave" "$GRUB_CONF" 2>/dev/null || PARAMS_ADD="$PARAMS_ADD pcie_aspm.policy=powersupersave"
-grep -q "nmi_watchdog=0" "$GRUB_CONF" 2>/dev/null              || PARAMS_ADD="$PARAMS_ADD nmi_watchdog=0"
+if grep -q "pcie_aspm.policy=powersupersave" "$GRUB_CONF" 2>/dev/null; then
+    sed -i "s/pcie_aspm\.policy=powersupersave/pcie_aspm.policy=powersave/g" "$GRUB_CONF"
+    GRUB_CHANGED=1
+    echo "      -> GRUB: migrated pcie_aspm.policy from powersupersave to powersave"
+elif ! grep -q "pcie_aspm.policy=" "$GRUB_CONF" 2>/dev/null; then
+    PARAMS_ADD="$PARAMS_ADD pcie_aspm.policy=powersave"
+fi
+
+if grep -q "nmi_watchdog=0" "$GRUB_CONF" 2>/dev/null; then
+    sed -i 's/ *nmi_watchdog=0//g' "$GRUB_CONF"
+    GRUB_CHANGED=1
+    echo "      -> GRUB: removed nmi_watchdog=0 (keeps hard-lockup detector enabled)"
+fi
 
 # S0ix Modern Standby (s2idle): Volteer lacks ACPI S3 sequencers (~1.9W leak). Native s2idle reduces draw to ~0.4W
 if grep -q "mem_sleep_default=deep" "$GRUB_CONF" 2>/dev/null; then
     sed -i "s/mem_sleep_default=deep/mem_sleep_default=s2idle/g" "$GRUB_CONF"
+    GRUB_CHANGED=1
     echo "      -> GRUB: migrated mem_sleep_default from deep to s2idle (native S0ix)"
 elif ! grep -q "mem_sleep_default" "$GRUB_CONF" 2>/dev/null; then
     PARAMS_ADD="$PARAMS_ADD mem_sleep_default=s2idle"
 fi
 
 # Expand zswap pool to 40% in GRUB if present
-if grep -q "zswap.max_pool_percent=" "$GRUB_CONF" 2>/dev/null; then
+if grep -q "zswap.max_pool_percent=" "$GRUB_CONF" 2>/dev/null && ! grep -q "zswap.max_pool_percent=40" "$GRUB_CONF" 2>/dev/null; then
     sed -i 's/zswap\.max_pool_percent=[0-9]\+/zswap.max_pool_percent=40/g' "$GRUB_CONF"
+    GRUB_CHANGED=1
 fi
 
 if [ -n "$PARAMS_ADD" ] && [ -f "$GRUB_CONF" ] && [ "$GRUB_CONF" != /dev/null ]; then
     TRIM=$(echo "$PARAMS_ADD" | xargs)
     sed -i "s|GRUB_CMDLINE_LINUX=\"\(.*\)\"|GRUB_CMDLINE_LINUX=\"\1 $TRIM\"|" "$GRUB_CONF"
+    GRUB_CHANGED=1
+fi
+
+if [ "$GRUB_CHANGED" = 1 ] && [ -f "$GRUB_CONF" ] && [ "$GRUB_CONF" != /dev/null ]; then
     if update_grub >/dev/null 2>&1; then
-        echo "      -> GRUB updated with:$PARAMS_ADD (effective on next boot)"
+        echo "      -> GRUB updated (effective on next boot)"
     else
         echo "      [!] GRUB: regenerate config manually (update-grub / grub-mkconfig / grub2-mkconfig)"
     fi
@@ -219,7 +252,8 @@ fi
 echo ""
 echo "GLOBAL PM SETTINGS:"
 echo "  USB autosuspend: 2s (udev)"
-echo "  PCIe ASPM: powersupersave (GRUB)"
+echo "  PCIe runtime PM: auto (excludes i915 display and NVMe)"
+echo "  PCIe ASPM: powersave (GRUB)"
 echo "  Sleep Mode: s2idle S0ix (GRUB & live)"
 echo ""
 echo "BATTERY CHARGE LIMIT (optional module, install via: ./setup.sh --charge-limit):"
