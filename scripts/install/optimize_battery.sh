@@ -242,6 +242,14 @@ if [ -f "$LEGACY_PP" ] && ! grep -q "tuned-ppd.service" "$LEGACY_PP" 2>/dev/null
     echo "      -> Legacy $LEGACY_PP patched to respect tuned-ppd"
 fi
 
+# Warn if powertop.service is enabled (powertop --auto-tune overrides our udev PCI exclusions & nmi_watchdog)
+if systemctl is-enabled --quiet powertop.service 2>/dev/null; then
+    echo "      [!] WARNING: powertop.service is enabled!"
+    echo "          powertop --auto-tune forces runtime PM 'auto' on ALL PCI devices (including i915 & NVMe)"
+    echo "          and can cause cold-boot / s2idle freezes. Disable with:"
+    echo "          sudo systemctl disable --now powertop.service && sudo systemctl mask powertop.service"
+fi
+
 udevadm control --reload-rules 2>/dev/null || true
 [ "$HAS_TUNED" = 1 ] && { systemctl reload tuned.service 2>/dev/null || systemctl restart tuned.service 2>/dev/null || true; }
 sleep 1

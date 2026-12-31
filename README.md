@@ -31,6 +31,7 @@ A curated collection of hardware initialization scripts, kernel patches, daemons
 | **2-in-1 Tablet Mode** | Folding screen does not disable keyboard/touchpad; backlight stays on; rapid motion causes false triggers. | Daemon tracks hinge angle, filters EC sensor noise (`500`), disables touchpad, keeps side volume buttons active. |
 | **Battery & Sleep Drain** | Legacy S3 (`deep`) leaks ~1.9W (~4.2%/h); secondary voltage rails remain energized. | Native **S0ix (`s2idle`)** drops suspend drain to ~0.4W (>80% reduction), TuneD power profile, and EC 80% charge limit. |
 | **Fingerprint Sensor** | Upstream drivers panic with `fp doesn't support V1` on Tiger Lake FPC sensors. | Full **FpInfo V2** protocol support, PAM integration (`sudo`, Polkit, GDM), sleep recovery hook, and Zero-Lag unlock. |
+| **OEM Boot Splash (Plymouth)** | No UEFI ACPI BGRT table on coreboot/Submarine; shows blank black screen on boot. | Custom native `two-step` splash with your own PNG/SVG logo (auto-sized with upscale warning), distro spinner, and distro watermark. |
 | **Submarine Bootloader** | Manual updates risk unbootable state if a build fails or hangs; no recovery path. | 4-step guided wizard with live progress/spinner, USB/SD rescue drive (`Ctrl+U`), zero-risk test-drive flow, and automatic rollback. |
 
 ---
@@ -56,11 +57,14 @@ Eldrid_Linux_Fixes/
     │   ├── fingerprint-resume.sh
     │   ├── fix-touchscreen.sh
     │   ├── install_battery.sh
+    │   ├── install_boot_splash.sh
+    │   ├── install_charge_limit.sh
     │   ├── install_fingerprint.sh
     │   ├── install_keyboard.sh
     │   ├── install_tablet.sh
     │   ├── install_touchscreen.sh
     │   ├── optimize_battery.sh
+    │   ├── prepare_boot_splash.py
     │   ├── test_touchscreen_live.sh
     │   ├── touchscreen-init.service
     │   └── touchscreen-resume.sh
@@ -102,6 +106,9 @@ sudo ./setup.sh --all
 # Run comprehensive hardware diagnostics across all subsystems:
 sudo ./setup.sh --check
 
+# Optional: install custom OEM Plymouth boot splash (uses your own PNG/SVG logo):
+sudo ./setup.sh --boot-splash --logo /path/to/logo.svg
+
 # Launch Submarine Bootloader Safe Update Wizard:
 sudo ./setup.sh --submarine
 # (Or run directly):
@@ -117,14 +124,26 @@ sudo ./setup.sh --uninstall-all
 
 ### 1. Prerequisites & Setup
 
-Ensure Git and basic build utilities are installed:
+Ensure Git, Python 3, and the required hardware/build utilities are installed (the installer also fetches missing packages automatically for `keyd` and the optional boot splash):
 
 ```bash
-# On Fedora / RHEL:
-sudo dnf install -y git libgpiod-utils iasl dracut gcc make kernel-headers
+# On Fedora / RHEL-based:
+sudo dnf install -y git python3 libgpiod-utils acpica-tools dracut gcc make kernel-headers ImageMagick plymouth-theme-spinner
+
+# On Debian / Ubuntu / Mint:
+sudo apt update && sudo apt install -y git python3 gpiod acpica-tools initramfs-tools gcc make linux-libc-dev imagemagick plymouth-themes
+
+# On Arch / CachyOS:
+sudo pacman -S --needed git python libgpiod acpica mkinitcpio gcc make linux-api-headers imagemagick plymouth
 
 cd Eldrid_Linux_Fixes
 ```
+
+> [!NOTE]
+> - `libgpiod-utils` / `gpiod` and `acpica-tools` / `iasl` are required for the Goodix touchscreen fix.
+> - `ImageMagick` (`magick`/`convert`) and `plymouth-theme-spinner` / `plymouth-themes` are only needed for the optional **Custom OEM Boot Splash** module (`--boot-splash`).
+> - `cargo` and `pam-devel` (or `libpam0g-dev` on Debian) are only needed if building the companion `Rust-FP-Eldrid` fingerprint daemon from source.
+> - This repository does **not** ship any copyrighted OEM logos; provide your own `.png` or `.svg` file via `--logo` or interactively.
 
 ---
 

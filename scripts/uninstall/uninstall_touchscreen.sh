@@ -20,5 +20,12 @@ killall gpioset 2>/dev/null || true
 
 systemctl daemon-reload
 
+if [ -f /etc/dracut.conf.d/acpi_override.conf ] || [ -d /etc/acpi_override ]; then
+    echo "[*] Removing ACPI SSDT override config..."
+    rm -f /etc/dracut.conf.d/acpi_override.conf
+    rm -rf /etc/acpi_override
+    echo "    Note: run 'sudo dracut -f' to strip the old SSDT override from initramfs."
+fi
+
 echo "[+] Touchscreen custom services and hooks removed."
 

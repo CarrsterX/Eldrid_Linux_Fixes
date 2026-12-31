@@ -20,6 +20,9 @@ bash "$DIR/uninstall_keyboard.sh"
 bash "$DIR/uninstall_tablet.sh"
 bash "$DIR/uninstall_battery.sh"
 bash "$DIR/uninstall_fingerprint.sh"
+if [ -d /usr/share/plymouth/themes/hp-logo ]; then
+    bash "$DIR/uninstall_boot_splash.sh" --theme-name hp-logo
+fi
 
 echo ""
 echo "=================================================================="

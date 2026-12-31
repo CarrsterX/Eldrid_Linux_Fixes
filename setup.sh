@@ -68,8 +68,9 @@ menu_install_module() {
     echo "  4) Battery Life & Native S0ix Sleep (TuneD/PPD + EPP + ASPM + charge limit)"
     echo "  5) Fingerprint Sensor & Login/Lock Screen Auth (GDM/SDDM/LightDM)"
     echo "  6) Persistent Battery Charge Limit only (eldrid-charge-limit)"
-    echo "  7) Return to Main Menu"
-    read -p "Select option [1-7]: " m_opt
+    echo "  7) Custom OEM Boot Splash (Plymouth: OEM logo + distro logo)"
+    echo "  8) Return to Main Menu"
+    read -p "Select option [1-8]: " m_opt
     case "$m_opt" in
         1) bash "$INSTALL_DIR/install_touchscreen.sh" ;;
         2) bash "$INSTALL_DIR/install_keyboard.sh" ;;
@@ -77,7 +78,8 @@ menu_install_module() {
         4) bash "$INSTALL_DIR/optimize_battery.sh" ;;
         5) bash "$INSTALL_DIR/install_fingerprint.sh" ;;
         6) bash "$INSTALL_DIR/install_charge_limit.sh" ;;
-        7) return ;;
+        7) bash "$INSTALL_DIR/install_boot_splash.sh" ;;
+        8) return ;;
         *) echo "Invalid option." ;;
     esac
 }
@@ -111,17 +113,19 @@ menu_uninstall() {
     echo "  3) Tablet Mode Daemon (Restore standard input states)"
     echo "  4) Battery Profile Overrides (Restore default TuneD)"
     echo "  5) Fingerprint Bridge & Custom PAM"
-    echo "  6) Uninstall ALL Components"
-    echo "  7) Return to Main Menu"
-    read -p "Select option [1-7]: " u_opt
+    echo "  6) Custom OEM Boot Splash (Restore default splash)"
+    echo "  7) Uninstall ALL Components"
+    echo "  8) Return to Main Menu"
+    read -p "Select option [1-8]: " u_opt
     case "$u_opt" in
         1) bash "$UNINSTALL_DIR/uninstall_touchscreen.sh" ;;
         2) bash "$UNINSTALL_DIR/uninstall_keyboard.sh" ;;
         3) bash "$UNINSTALL_DIR/uninstall_tablet.sh" ;;
         4) bash "$UNINSTALL_DIR/uninstall_battery.sh" ;;
         5) bash "$UNINSTALL_DIR/uninstall_fingerprint.sh" ;;
-        6) bash "$UNINSTALL_DIR/uninstall_all.sh" ;;
-        7) return ;;
+        6) bash "$UNINSTALL_DIR/uninstall_boot_splash.sh" ;;
+        7) bash "$UNINSTALL_DIR/uninstall_all.sh" ;;
+        8) return ;;
         *) echo "Invalid option." ;;
     esac
 }
@@ -150,6 +154,16 @@ case "$1" in
         ;;
     --charge-limit)
         bash "$INSTALL_DIR/install_charge_limit.sh"
+        exit 0
+        ;;
+    --boot-splash)
+        shift
+        bash "$INSTALL_DIR/install_boot_splash.sh" "$@"
+        exit 0
+        ;;
+    --uninstall-boot-splash)
+        shift
+        bash "$UNINSTALL_DIR/uninstall_boot_splash.sh" "$@"
         exit 0
         ;;
     --fingerprint)

@@ -24,3 +24,7 @@ __pycache__/
 # Local documentation & guides
 *bitacora*
 *bit_cora*
+
+# Copyrighted local assets (never commit)
+HP_Logo*
+*.svg
