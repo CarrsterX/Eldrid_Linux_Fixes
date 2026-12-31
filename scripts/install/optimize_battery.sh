@@ -230,9 +230,17 @@ if [ -f /sys/power/mem_sleep ] && grep -q "s2idle" /sys/power/mem_sleep 2>/dev/n
     echo "      -> Live sleep mode configured to s2idle"
 fi
 
-# Step 3: Reload TuneD daemon
+# Step 3: Reload TuneD daemon and guard legacy cros-power script if present
 echo ""
 echo "[3/3] Reloading TuneD daemon..."
+
+# Legacy script /usr/local/lib/cros-power/set-power-profile.sh (if present from older installs)
+# overwrites CPU EPP on AC plug/unplug, overriding GNOME/KDE (tuned-ppd) profiles.
+LEGACY_PP=/usr/local/lib/cros-power/set-power-profile.sh
+if [ -f "$LEGACY_PP" ] && ! grep -q "tuned-ppd.service" "$LEGACY_PP" 2>/dev/null; then
+    sed -i '/^set_epp() {/a\    # Respect GNOME/KDE (tuned-ppd) when active; only set EPP directly as fallback\n    systemctl is-active --quiet tuned-ppd.service 2>/dev/null && return 0' "$LEGACY_PP"
+    echo "      -> Legacy $LEGACY_PP patched to respect tuned-ppd"
+fi
 
 udevadm control --reload-rules 2>/dev/null || true
 [ "$HAS_TUNED" = 1 ] && { systemctl reload tuned.service 2>/dev/null || systemctl restart tuned.service 2>/dev/null || true; }
